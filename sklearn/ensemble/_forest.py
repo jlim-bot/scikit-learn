@@ -41,6 +41,7 @@ from numbers import Integral
 from warnings import warn
 
 import numpy as np
+from joblib import effective_n_jobs
 from scipy.sparse import hstack as sparse_hstack
 from scipy.sparse import issparse
 
@@ -588,17 +589,35 @@ class BaseForest(
         """
         check_is_fitted(self)
 
-        all_importances = Parallel(n_jobs=self.n_jobs, prefer="threads")(
-            delayed(getattr)(tree, "feature_importances_")
-            for tree in self.estimators_
-            if tree.tree_.node_count > 1
-        )
+        # Fold one tree at a time so auxiliary memory stays proportional to
+        # n_features. Single-node trees are identically zero and stay out of
+        # the mean. One worker skips joblib. Several workers use an ordered
+        # generator, which sums trees in estimators_ order. The mathematical
+        # average does not depend on that order, but floating-point rounding
+        # does. The ordered sum makes that rounding deterministic and
+        # independent of which worker finishes first. An unordered generator
+        # would give the same average up to rounding.
+        importances = np.zeros(self.n_features_in_, dtype=np.float64)
+        n_trees = 0
+        trees = (tree for tree in self.estimators_ if tree.tree_.node_count > 1)
+        if effective_n_jobs(self.n_jobs) == 1:
+            tree_importances = (tree.feature_importances_ for tree in trees)
+        else:
+            tree_importances = Parallel(
+                n_jobs=self.n_jobs,
+                prefer="threads",
+                return_as="generator",
+            )(delayed(getattr)(tree, "feature_importances_") for tree in trees)
 
-        if not all_importances:
-            return np.zeros(self.n_features_in_, dtype=np.float64)
+        for tree_importance in tree_importances:
+            importances += tree_importance
+            n_trees += 1
 
-        all_importances = np.mean(all_importances, axis=0, dtype=np.float64)
-        return all_importances / np.sum(all_importances)
+        if n_trees == 0:
+            return importances
+
+        averaged = importances / n_trees
+        return averaged / np.sum(averaged)
 
     def _get_estimators_indices(self):
         # Get drawn indices along both sample and feature axes

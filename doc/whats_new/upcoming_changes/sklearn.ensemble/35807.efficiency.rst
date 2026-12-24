@@ -1,0 +1,7 @@
+- :class:`ensemble.RandomForestClassifier`, :class:`ensemble.RandomForestRegressor`,
+  :class:`ensemble.ExtraTreesClassifier`, :class:`ensemble.ExtraTreesRegressor` and
+  :class:`ensemble.RandomTreesEmbedding` accumulate ``feature_importances_`` one tree
+  at a time. Auxiliary memory stays proportional to the number of features rather
+  than to the number of trees, which speeds up repeated access, for example from
+  :class:`feature_selection.SelectFromModel`.
+  By :user:`jlim-bot <jlim-bot>`.
