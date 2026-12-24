@@ -1588,6 +1588,39 @@ def test_forest_degenerate_feature_importances():
     assert_array_equal(gbr.feature_importances_, np.zeros(10, dtype=np.float64))
 
 
+@pytest.mark.parametrize("name", FOREST_ESTIMATORS)
+@pytest.mark.parametrize("n_jobs", [1, 2])
+def test_feature_importances_normalized_mean(name, n_jobs):
+    """feature_importances_ is the normalized mean of the per-tree importances.
+
+    A single-node tree is present and is left out of the mean. The mean of the
+    remaining trees is scaled to sum to 1.
+    """
+    ForestEstimator = FOREST_ESTIMATORS[name]
+    if name in FOREST_REGRESSORS:
+        X_train, y_train = X_reg, y_reg
+    else:
+        X_train, y_train = X_large, y_large
+
+    est = ForestEstimator(n_estimators=15, random_state=0, n_jobs=n_jobs)
+    est.fit(X_train, y_train)
+    stump = clone(est.estimators_[0]).fit(X_train, np.zeros(len(X_train)))
+    est.estimators_.append(stump)
+
+    per_tree = [
+        tree.feature_importances_
+        for tree in est.estimators_
+        if tree.tree_.node_count > 1
+    ]
+    expected = np.mean(per_tree, axis=0, dtype=np.float64)
+    expected /= np.sum(expected)
+
+    importances = est.feature_importances_
+    assert importances.shape == expected.shape
+    assert importances.dtype == np.float64
+    assert_allclose(importances, expected)
+
+
 @pytest.mark.parametrize("name", FOREST_CLASSIFIERS_REGRESSORS)
 def test_max_samples_geq_one(name):
     # Check that `max_samples >= 1.0` and `max_samples >= n_samples `
